@@ -4,7 +4,7 @@
   import { EditorSession } from './editorSession'
   import type { Library } from './library'
   import MarkdownEditor from './MarkdownEditor.svelte'
-  import { renderMarkdown } from './renderMarkdown'
+  import { headingSlug, renderMarkdown } from './renderMarkdown'
 
   // The parent keys this component by item id.
   let { item, library }: { item: Item; library: Library } = $props()
@@ -38,11 +38,31 @@
           }[status.kind],
   )
 
+  let deleteError = $state('')
+  let preview: HTMLElement | undefined = $state()
+
   async function remove() {
     if (!confirm(`Delete "${item.title}"? This cannot be undone.`)) return
-    session.discard()
-    await library.remove(item.id)
-    location.hash = '#/library'
+    deleteError = ''
+    try {
+      await session.remove()
+      location.hash = '#/library'
+    } catch (error) {
+      deleteError = `Could not delete: ${error}`
+    }
+  }
+
+  // `#section` links scroll the preview; `#/...` links are app routes.
+  function followFragment(event: MouseEvent) {
+    const link = (event.target as Element).closest('a')
+    const href = link?.getAttribute('href')
+    if (!href?.startsWith('#') || href.startsWith('#/')) return
+    event.preventDefault()
+    const target = headingSlug(decodeURIComponent(href.slice(1)))
+    const headings = preview!.querySelectorAll('h1, h2, h3, h4, h5, h6')
+    Array.from(headings)
+      .find((heading) => headingSlug(heading.textContent) === target)
+      ?.scrollIntoView({ block: 'nearest' })
   }
 
   onMount(() => () => void session.close())
@@ -51,14 +71,14 @@
 <svelte:window
   onbeforeunload={(event) => {
     if (!session.unsaved) return
-    void session.flush()
+    void session.preserve()
     event.preventDefault()
   }}
-  onpagehide={() => void session.flush()}
+  onpagehide={() => void session.preserve()}
 />
 <svelte:document
   onvisibilitychange={() => {
-    if (document.visibilityState === 'hidden') void session.flush()
+    if (document.visibilityState === 'hidden') void session.preserve()
   }}
 />
 
@@ -99,6 +119,10 @@
     <button onclick={remove}>Delete</button>
   </div>
 
+  {#if deleteError}
+    <div class="banner" role="alert">{deleteError}</div>
+  {/if}
+
   {#if status.kind === 'conflict'}
     <div class="banner" role="alert">
       This document changed elsewhere.
@@ -115,7 +139,14 @@
       />
     {/if}
     {#if mode !== 'edit'}
-      <article class="preview" aria-label="Preview">
+      <!-- Keyboard activation of a link also fires click. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <article
+        class="preview"
+        aria-label="Preview"
+        bind:this={preview}
+        onclick={followFragment}
+      >
         <!-- Sanitized in renderMarkdown. -->
         {@html renderMarkdown(draft.body)}
       </article>

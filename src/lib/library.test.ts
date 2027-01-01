@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDatabase } from './db'
 import { EditorSession } from './editorSession'
 import { parseMarkdownFile } from './importMarkdown'
@@ -83,12 +83,67 @@ describe('EditorSession', () => {
     expect((await library.get(item.id))?.data.body).toBe('mine')
   })
 
+  it('keeps one backup of a conflict until it is resolved', async () => {
+    const item = await library.add(content)
+    const session = new EditorSession(library, item)
+    await library.save(item.id, 1, { ...content, body: 'theirs' })
+    const bodies = async () =>
+      (await library.list()).map((i) => i.data.body).sort()
+
+    session.update({ body: 'mine' })
+    await session.preserve()
+    session.update({ body: 'mine, more' })
+    await Promise.all([session.preserve(), session.preserve()])
+    expect(await bodies()).toEqual(['mine, more', 'theirs'])
+
+    await session.overwrite()
+    expect(await bodies()).toEqual(['mine, more'])
+  })
+
+  it('keeps rejected names when a newer version arrives', async () => {
+    await library.add({ title: 'Orc' })
+    const item = await library.add(content)
+    const session = new EditorSession(library, item)
+    session.update({ title: 'Orc' })
+    await session.flush()
+
+    session.sync({ ...item, revision: 9 })
+
+    expect(session.unsaved).toBe(true)
+    expect(session.draft.title).toBe('Orc')
+  })
+
+  it('keeps saving after a failed delete', async () => {
+    const item = await library.add(content)
+    vi.spyOn(library, 'remove').mockRejectedValueOnce(new Error('disk'))
+    const session = new EditorSession(library, item)
+    session.update({ body: 'pending' })
+
+    await expect(session.remove()).rejects.toThrow('disk')
+    await session.flush()
+
+    expect((await library.get(item.id))?.data.body).toBe('pending')
+  })
+
+  it('keeps commas inside an alias or tag', async () => {
+    const names = ['Waterdeep, North', 'Bob "Knife" Lee', '"Red"']
+    const item = await library.add({ aliases: names, tags: names })
+    const session = new EditorSession(library, item)
+
+    session.update({ body: 'edited' })
+    await session.flush()
+
+    expect(await library.get(item.id)).toMatchObject({
+      aliases: names,
+      tags: names,
+    })
+  })
+
   it('does not bring back a deleted document', async () => {
     const item = await library.add(content)
     const session = new EditorSession(library, item)
     session.update({ body: 'pending' })
-    session.discard()
-    await library.remove(item.id)
+    await session.remove()
     await session.close()
 
     expect(await library.list()).toEqual([])
@@ -101,7 +156,7 @@ describe('parseMarkdownFile', () => {
     expect(parseMarkdownFile('file.md', text)).toEqual({
       title: 'Vex',
       tags: ['npc'],
-      aliases: ['V', ' Vee'],
+      aliases: ['V', 'Vee'],
       body: 'Hi',
     })
   })

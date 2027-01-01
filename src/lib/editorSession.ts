@@ -1,6 +1,6 @@
 import type { Item } from './db'
 import { ConflictError, NameError, type Library } from './library'
-import { splitList } from './names'
+import { formatList, splitList } from './names'
 
 export interface Draft {
   title: string
@@ -16,8 +16,8 @@ export type SaveState =
 function toDraft(item: Item): Draft {
   return {
     title: item.title,
-    aliases: item.aliases.join(', '),
-    tags: item.tags.join(', '),
+    aliases: formatList(item.aliases),
+    tags: formatList(item.tags),
     body: item.data.body,
   }
 }
@@ -30,6 +30,8 @@ export class EditorSession {
   private dirty = false
   private saving = false
   private discarded = false
+  /** Backup of conflicting edits, until the conflict is resolved. */
+  private copy: Item | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private queue = Promise.resolve()
 
@@ -44,7 +46,8 @@ export class EditorSession {
   }
 
   get unsaved() {
-    return this.dirty || this.saving
+    // A rejected title or alias exists only in the draft.
+    return this.dirty || this.saving || this.state.kind === 'name'
   }
 
   update(patch: Partial<Draft>) {
@@ -58,8 +61,13 @@ export class EditorSession {
 
   flush(): Promise<void> {
     clearTimeout(this.timer)
-    this.queue = this.queue.then(() => this.save())
-    return this.queue
+    return this.enqueue(() => this.save())
+  }
+
+  /** Saves before the page may go away, keeping conflicting edits as a copy. */
+  preserve(): Promise<void> {
+    void this.flush()
+    return this.enqueue(() => this.saveCopy())
   }
 
   /** Picks up a newer stored version, unless there are local edits. */
@@ -74,6 +82,7 @@ export class EditorSession {
     this.draft = toDraft(item)
     this.dirty = false
     this.setState({ kind: 'saved' })
+    void this.enqueue(() => this.removeCopy())
   }
 
   async overwrite() {
@@ -83,26 +92,64 @@ export class EditorSession {
     this.dirty = true
     this.state = { kind: 'dirty' }
     await this.flush()
+    if (!this.dirty) await this.enqueue(() => this.removeCopy())
   }
 
-  discard() {
+  /** Deletes the document. If that fails, editing and autosave carry on. */
+  async remove() {
     clearTimeout(this.timer)
     this.discarded = true
+    try {
+      await this.queue
+      await this.library.remove(this.stored.id)
+    } catch (error) {
+      this.discarded = false
+      void this.flush()
+      throw error
+    }
   }
 
-  /** Saves on leaving. Edits that conflict are kept as a separate copy. */
+  /** Saves on leaving. */
   async close() {
-    if (this.discarded) return
-    await this.flush()
-    if (this.state.kind !== 'conflict' || !this.dirty) return
+    if (!this.discarded) await this.preserve()
+  }
+
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const result = this.queue.then(task)
+    this.queue = result.catch(() => {})
+    return result
+  }
+
+  private async saveCopy() {
+    if (this.discarded || this.state.kind !== 'conflict') return
     const { title, aliases, tags, body } = this.draft
-    await this.library.add({
+    const content = { tags: splitList(tags), body }
+    if (this.copy) {
+      try {
+        this.copy = await this.library.save(this.copy.id, this.copy.revision, {
+          ...content,
+          title: this.copy.title,
+          aliases: this.copy.aliases,
+        })
+        return
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error
+      }
+    }
+    this.copy = await this.library.add({
+      ...content,
       title: `${title} (conflicted copy)`,
       aliases: splitList(aliases),
-      tags: splitList(tags),
-      body,
     })
-    this.dirty = false
+  }
+
+  private async removeCopy() {
+    if (!this.copy) return
+    const { id, revision } = this.copy
+    this.copy = undefined
+    // Leave it alone if someone has edited it since.
+    const latest = await this.library.get(id)
+    if (latest?.revision === revision) await this.library.remove(id)
   }
 
   private async save() {

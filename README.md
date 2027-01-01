@@ -8,7 +8,8 @@ Data stays in your browser. Do not commit rulebook text or campaign notes.
 ## Library
 
 Markdown documents with tags and aliases. Edits autosave. Titles and aliases
-are unique and cannot contain `[ ] |`.
+are unique and cannot contain `[ ] |`. In the tag and alias fields, quote an
+entry that contains a comma: `"Waterdeep, North", docks`.
 
 **Import .md** reads optional `title`, `tags` and `aliases` frontmatter.
 Raw HTML is not rendered, and remote images are blocked.

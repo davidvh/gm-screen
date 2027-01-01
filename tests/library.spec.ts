@@ -42,6 +42,25 @@ test('creates, previews, persists, searches and deletes a document', async ({
   expect(errors).toEqual([])
 })
 
+test('section links scroll the preview without leaving it', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByRole('button', { name: 'New document' }).click()
+  await page
+    .getByLabel('Document text')
+    .fill(`[Jump](#far-away)\n\n${'filler\n\n'.repeat(60)}## Far away!`)
+  const preview = page.getByRole('article', { name: 'Preview' })
+  const url = page.url()
+
+  await preview.getByRole('link', { name: 'Jump' }).click()
+
+  await expect(
+    preview.getByRole('heading', { name: 'Far away!' }),
+  ).toBeInViewport()
+  expect(page.url()).toBe(url)
+})
+
 test('imports markdown files', async ({ page }) => {
   await page.goto('./')
   await page.locator('input[type=file]').setInputFiles(

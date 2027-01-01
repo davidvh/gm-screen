@@ -12,6 +12,14 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
+export function headingSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .replace(/\s+/g, '-')
+}
+
 export function renderMarkdown(source: string): string {
   return DOMPurify.sanitize(markdown.render(source), { ADD_ATTR: ['target'] })
 }

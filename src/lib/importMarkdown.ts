@@ -1,8 +1,9 @@
 import { parse } from 'yaml'
 import type { ItemContent } from './library'
+import { splitList } from './names'
 
 function toList(value: unknown): string[] {
-  if (typeof value === 'string') return value.split(',')
+  if (typeof value === 'string') return splitList(value)
   return Array.isArray(value)
     ? value.filter((v) => v != null).map(String)
     : []
