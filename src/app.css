@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --accent: light-dark(#8a5a00, #e0b15a);
+  font-family: system-ui, sans-serif;
+  background: light-dark(#fafaf7, #16161d);
+  color: light-dark(#1d1d22, #e8e6e0);
+}
+
+body {
+  margin: 0;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid light-dark(#ddd, #333);
+}
+
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
+a {
+  color: inherit;
+}
+
+a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+main {
+  padding: 1rem;
+}
+
+.toast {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: Canvas;
+}
