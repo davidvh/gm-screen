@@ -61,6 +61,62 @@ test('section links scroll the preview without leaving it', async ({
   expect(page.url()).toBe(url)
 })
 
+test('keeps a draft that failed to save across navigation', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await page.getByRole('button', { name: 'New document' }).click()
+  await saved(page)
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+    Object.assign(window, {
+      restore: () => (IDBObjectStore.prototype.put = put),
+    })
+  })
+  await page.getByLabel('Document text').fill('precious')
+  await page.getByRole('link', { name: 'Campaigns' }).click()
+
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Unsaved changes in Untitled')
+  await alert.getByRole('link', { name: 'Untitled' }).click()
+  await expect(page.getByLabel('Document text')).toContainText('precious')
+
+  await page.evaluate(() => (window as any).restore())
+  await page.getByLabel('Document text').press('End')
+  await page.getByLabel('Document text').pressSequentially('!')
+  await saved(page)
+  await page.reload()
+  await expect(page.getByLabel('Document text')).toContainText('precious!')
+})
+
+test('keeps the tag filter when another spelling remains', async ({ page }) => {
+  await page.goto('./')
+  await page.locator('input[type=file]').setInputFiles(
+    ['NPC', 'npc'].map((tag, n) => ({
+      name: `${n}.md`,
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(`---\ntitle: Person ${n}\ntags: [${tag}]\n---\n`),
+    })),
+  )
+  const filter = page.getByRole('group', { name: 'Filter by tag' })
+  await filter.getByRole('button').click()
+  // Delete the document that supplies the label's spelling.
+  const label = await filter.getByRole('button').innerText()
+  await page
+    .getByRole('link', { name: `Person ${label === 'NPC' ? 0 : 1}` })
+    .click()
+  page.on('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Delete' }).click()
+
+  await expect(filter.getByRole('button')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+})
+
 test('imports markdown files', async ({ page }) => {
   await page.goto('./')
   await page.locator('input[type=file]').setInputFiles(

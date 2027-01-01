@@ -32,17 +32,27 @@ export class EditorSession {
   private discarded = false
   /** Backup of conflicting edits, until the conflict is resolved. */
   private copy: Item | undefined
+  /** The draft that `copy` holds. */
+  private backedUp: Draft | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private queue = Promise.resolve()
+  onChange: () => void = () => {}
 
   constructor(
     private library: Library,
     item: Item,
-    private onChange: () => void = () => {},
     private delay = 600,
   ) {
     this.stored = item
     this.draft = toDraft(item)
+  }
+
+  get id() {
+    return this.stored.id
+  }
+
+  get title() {
+    return this.stored.title
   }
 
   get unsaved() {
@@ -50,24 +60,31 @@ export class EditorSession {
     return this.dirty || this.saving || this.state.kind === 'name'
   }
 
+  /** Whether dropping this session would lose text. */
+  get needsKeeping() {
+    if (this.discarded) return false
+    if (this.state.kind === 'conflict') {
+      return this.dirty && this.backedUp !== this.draft
+    }
+    return this.unsaved
+  }
+
   update(patch: Partial<Draft>) {
     this.draft = { ...this.draft, ...patch }
     this.dirty = true
     clearTimeout(this.timer)
-    if (this.state.kind === 'conflict') return this.onChange()
-    this.setState({ kind: 'dirty' })
     this.timer = setTimeout(() => void this.flush(), this.delay)
+    if (this.state.kind === 'conflict') this.onChange()
+    else this.setState({ kind: 'dirty' })
   }
 
+  /** Saves the draft, or backs it up as a copy if it conflicts. */
   flush(): Promise<void> {
     clearTimeout(this.timer)
-    return this.enqueue(() => this.save())
-  }
-
-  /** Saves before the page may go away, keeping conflicting edits as a copy. */
-  preserve(): Promise<void> {
-    void this.flush()
-    return this.enqueue(() => this.saveCopy())
+    return this.enqueue(async () => {
+      await this.save()
+      await this.saveCopy()
+    })
   }
 
   /** Picks up a newer stored version, unless there are local edits. */
@@ -111,7 +128,7 @@ export class EditorSession {
 
   /** Saves on leaving. */
   async close() {
-    if (!this.discarded) await this.preserve()
+    if (!this.discarded) await this.flush()
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
@@ -121,8 +138,19 @@ export class EditorSession {
   }
 
   private async saveCopy() {
+    const draft = this.draft
     if (this.discarded || this.state.kind !== 'conflict') return
-    const { title, aliases, tags, body } = this.draft
+    if (this.backedUp === draft) return
+    try {
+      await this.writeCopy(draft)
+      this.backedUp = draft
+    } catch {
+      // `needsKeeping` stays true, so the draft is retained and retried.
+    }
+    this.onChange()
+  }
+
+  private async writeCopy({ title, aliases, tags, body }: Draft) {
     const content = { tags: splitList(tags), body }
     if (this.copy) {
       try {
@@ -147,6 +175,7 @@ export class EditorSession {
     if (!this.copy) return
     const { id, revision } = this.copy
     this.copy = undefined
+    this.backedUp = undefined
     // Leave it alone if someone has edited it since.
     const latest = await this.library.get(id)
     if (latest?.revision === revision) await this.library.remove(id)

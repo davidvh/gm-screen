@@ -9,6 +9,7 @@
   import { liveQuery } from 'dexie'
   import { parseMarkdownFile } from './importMarkdown'
   import ItemEditor from './ItemEditor.svelte'
+  import { nameKey } from './names'
   import { filterItems, listTags } from './search'
 
   let { itemId }: { itemId: string | undefined } = $props()
@@ -22,7 +23,9 @@
 
   const tags = $derived(listTags($items ?? []))
   // Drop the filter when its last tagged document goes away.
-  const activeTag = $derived(tags.includes(tag) ? tag : '')
+  const activeTag = $derived(
+    tags.find((name) => nameKey(name) === nameKey(tag)) ?? '',
+  )
   const visible = $derived(filterItems($items ?? [], query, activeTag))
   const selected = $derived($items?.find((item) => item.id === itemId))
 

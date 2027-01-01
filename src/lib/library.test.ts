@@ -1,9 +1,11 @@
 import 'fake-indexeddb/auto'
+import { get } from 'svelte/store'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDatabase } from './db'
 import { EditorSession } from './editorSession'
 import { parseMarkdownFile } from './importMarkdown'
 import { ConflictError, createLibrary, NameError, type Library } from './library'
+import { reclaim, retained, retire } from './retained'
 import { filterItems } from './search'
 
 let library: Library
@@ -91,9 +93,9 @@ describe('EditorSession', () => {
       (await library.list()).map((i) => i.data.body).sort()
 
     session.update({ body: 'mine' })
-    await session.preserve()
+    await session.flush()
     session.update({ body: 'mine, more' })
-    await Promise.all([session.preserve(), session.preserve()])
+    await Promise.all([session.flush(), session.flush()])
     expect(await bodies()).toEqual(['mine, more', 'theirs'])
 
     await session.overwrite()
@@ -137,6 +139,26 @@ describe('EditorSession', () => {
       aliases: names,
       tags: names,
     })
+  })
+
+  it('retains a draft that cannot be saved until a retry works', async () => {
+    const item = await library.add(content)
+    const save = vi
+      .spyOn(library, 'save')
+      .mockRejectedValue(new Error('quota'))
+    const session = new EditorSession(library, item)
+    session.update({ body: 'precious' })
+
+    await retire(session)
+    expect(get(retained)).toMatchObject([{ failed: true }])
+
+    save.mockRestore()
+    const reclaimed = reclaim(item.id)!
+    expect(reclaimed.draft.body).toBe('precious')
+    await retire(reclaimed)
+
+    expect(get(retained)).toEqual([])
+    expect((await library.get(item.id))?.data.body).toBe('precious')
   })
 
   it('does not bring back a deleted document', async () => {

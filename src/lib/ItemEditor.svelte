@@ -5,17 +5,18 @@
   import type { Library } from './library'
   import MarkdownEditor from './MarkdownEditor.svelte'
   import { headingSlug, renderMarkdown } from './renderMarkdown'
+  import { reclaim, retire } from './retained'
 
   // The parent keys this component by item id.
   let { item, library }: { item: Item; library: Library } = $props()
 
   const session = untrack(
-    () =>
-      new EditorSession(library, item, () => {
-        draft = session.draft
-        status = session.state
-      }),
+    () => reclaim(item.id) ?? new EditorSession(library, item),
   )
+  session.onChange = () => {
+    draft = session.draft
+    status = session.state
+  }
   let draft = $state.raw(session.draft)
   let status = $state.raw(session.state)
   let mode: 'edit' | 'split' | 'preview' = $state('split')
@@ -65,20 +66,24 @@
       ?.scrollIntoView({ block: 'nearest' })
   }
 
-  onMount(() => () => void session.close())
+  onMount(() => {
+    // Retry anything a reclaimed session failed to save.
+    void session.flush()
+    return () => void retire(session)
+  })
 </script>
 
 <svelte:window
   onbeforeunload={(event) => {
     if (!session.unsaved) return
-    void session.preserve()
+    void session.flush()
     event.preventDefault()
   }}
-  onpagehide={() => void session.preserve()}
+  onpagehide={() => void session.flush()}
 />
 <svelte:document
   onvisibilitychange={() => {
-    if (document.visibilityState === 'hidden') void session.preserve()
+    if (document.visibilityState === 'hidden') void session.flush()
   }}
 />
 
@@ -125,7 +130,7 @@
 
   {#if status.kind === 'conflict'}
     <div class="banner" role="alert">
-      This document changed elsewhere.
+      This document changed elsewhere. Your edits are kept as a conflicted copy.
       <button onclick={() => session.reload(item)}>Discard my edits</button>
       <button onclick={() => session.overwrite()}>Keep mine</button>
     </div>
