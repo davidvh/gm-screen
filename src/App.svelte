@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { parseRoute, routes } from './lib/router'
+  import LibraryPage from './lib/LibraryPage.svelte'
+  import { parseItemId, parseRoute, routes } from './lib/router'
   import UpdatePrompt from './lib/UpdatePrompt.svelte'
 
-  let current = $state(parseRoute(location.hash))
+  let hash = $state(location.hash)
+  const current = $derived(parseRoute(hash))
   const title = $derived(routes.find((route) => route.id === current)!.label)
 </script>
 
-<svelte:window onhashchange={() => (current = parseRoute(location.hash))} />
+<svelte:window onhashchange={() => (hash = location.hash)} />
 
 <header>
   <strong>GM Screen</strong>
@@ -20,8 +22,12 @@
 </header>
 
 <main>
-  <h1>{title}</h1>
-  <p>Coming soon.</p>
+  <h1 class="visually-hidden">{title}</h1>
+  {#if current === 'library'}
+    <LibraryPage itemId={parseItemId(hash)} />
+  {:else}
+    <p>Coming soon.</p>
+  {/if}
 </main>
 
 <UpdatePrompt />

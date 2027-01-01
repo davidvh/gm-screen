@@ -5,6 +5,16 @@ Live at https://davidvh.github.io/gm-screen/
 
 Data stays in your browser. Do not commit rulebook text or campaign notes.
 
+## Library
+
+Markdown documents with tags and aliases. Edits autosave. Titles and aliases
+are unique and cannot contain `[ ] |`.
+
+**Import .md** reads optional `title`, `tags` and `aliases` frontmatter.
+Raw HTML is not rendered, and remote images are blocked.
+
+There is no backup or export yet, so keep originals of anything important.
+
 ## Develop
 
 Needs Node 24+.
@@ -14,7 +24,7 @@ npm install
 npm run dev        # dev server
 npm run check      # type check
 npm test           # unit tests
-npm run build && npm run test:e2e   # offline smoke test
+npm run build && npm run test:e2e   # browser tests
 ```
 
 First e2e run needs `npx playwright install chromium`.
@@ -27,7 +37,7 @@ Repository setting: Pages → Source → GitHub Actions.
 ## Roadmap
 
 1. Scaffold, CI, deploy, offline install (done)
-2. Markdown library
+2. Markdown library (done)
 3. Backup and restore
 4. Campaigns and session notes
 5. Search, `[[links]]`, embeds, reference panel
