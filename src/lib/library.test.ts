@@ -198,6 +198,37 @@ describe('EditorSession', () => {
     expect(session.needsKeeping).toBe(true)
   })
 
+  it('retains a draft when an original alias is claimed by another item', async () => {
+    const item = await library.add({ ...content, aliases: ['Gob'] })
+    const session = new EditorSession(library, item)
+    await library.save(item.id, item.revision, { ...content, body: 'theirs' })
+    await library.add({ title: 'Other', aliases: ['gob'] })
+
+    session.update({ body: 'mine' })
+    await session.flush()
+
+    expect(session.backup).toBe('partial')
+    expect(session.needsKeeping).toBe(true)
+    expect((await library.list()).find((i) => i.data.body === 'mine')?.aliases)
+      .toEqual([])
+  })
+
+  it('counts aliases still held by the current original as preserved', async () => {
+    const item = await library.add({ ...content, aliases: ['Gob'] })
+    const session = new EditorSession(library, item)
+    await library.save(item.id, item.revision, {
+      ...content,
+      aliases: ['GOB'],
+      body: 'theirs',
+    })
+
+    session.update({ body: 'mine' })
+    await session.flush()
+
+    expect(session.backup).toBe('saved')
+    expect(session.needsKeeping).toBe(false)
+  })
+
   it('saves a rejected title once it is freed', async () => {
     const orc = await library.add({ title: 'Orc' })
     const item = await library.add(content)

@@ -115,7 +115,16 @@ export function createLibrary(db: Database) {
     save,
     get: (id: string) => db.items.get(id),
     list: () => db.items.toArray(),
-    put,
+    putCopy: (
+      content: Partial<ItemContent>,
+      previous: Item | undefined,
+      originalId: string,
+    ) =>
+      db.transaction('rw', db.items, async () => {
+        const copy = await put(content, previous)
+        const original = await db.items.get(originalId)
+        return { copy, original }
+      }),
     remove: (id: string) => db.items.delete(id),
     removeUnchanged: ({ id, revision }: Item) =>
       db.transaction('rw', db.items, async () => {

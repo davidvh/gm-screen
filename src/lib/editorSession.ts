@@ -169,7 +169,7 @@ export class EditorSession {
   private async writeCopy(draft: Draft): Promise<Backup> {
     const title = cleanName(draft.title)
     const aliases = splitList(draft.aliases)
-    this.copy = await this.library.put(
+    const { copy, original } = await this.library.putCopy(
       {
         title: `${title} (conflicted copy)`,
         aliases,
@@ -177,13 +177,14 @@ export class EditorSession {
         body: draft.body,
       },
       this.copy,
+      this.stored.id,
     )
+    this.copy = copy
     // Names the original document already holds are not lost.
     const held = new Set(
       [
         ...this.copy.aliases,
-        this.stored.title,
-        ...this.stored.aliases,
+        ...(original ? [original.title, ...original.aliases] : []),
       ].map(nameKey),
     )
     return title.match(reservedCharacters) ||
