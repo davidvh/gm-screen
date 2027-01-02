@@ -18,7 +18,9 @@
     "@playwright/test": "^1.66.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tsconfig/svelte": "^5.0.9",
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^24.19.5",
+    "fake-indexeddb": "^6.2.9",
     "svelte": "^5.64.0",
     "svelte-check": "^4.8.2",
     "typescript": "~6.0.3",
@@ -27,5 +29,17 @@
     "vitest": "^5.1.2",
     "workbox-build": "^7.4.1",
     "workbox-window": "^7.4.1"
+  },
+  "dependencies": {
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "dexie": "^4.4.7",
+    "dompurify": "^3.5.3",
+    "markdown-it": "^15.3.0",
+    "yaml": "^2.9.1"
   }
 }
