@@ -28,10 +28,21 @@ function takenNames(items: Item[]): Set<string> {
 }
 
 export function createLibrary(db: Database) {
-  /** Never fails on a name clash: numbers the title and drops taken aliases. */
-  function add(content: Partial<ItemContent>): Promise<Item> {
+  /**
+   * Never fails on a name clash: numbers the title and drops taken aliases.
+   * Replaces `previous` if nobody has changed it since, otherwise adds.
+   */
+  function put(
+    content: Partial<ItemContent>,
+    previous?: Item,
+  ): Promise<Item> {
     return db.transaction('rw', db.items, async () => {
-      const taken = takenNames(await db.items.toArray())
+      const found = previous && (await db.items.get(previous.id))
+      const current =
+        found && found.revision === previous.revision ? found : undefined
+      const taken = takenNames(
+        (await db.items.toArray()).filter((item) => item.id !== current?.id),
+      )
       const base =
         cleanName((content.title ?? '').replace(reservedCharacters, '')) ||
         'Untitled'
@@ -41,7 +52,7 @@ export function createLibrary(db: Database) {
 
       const now = Date.now()
       const item: Item = {
-        id: crypto.randomUUID(),
+        id: current?.id ?? crypto.randomUUID(),
         type: 'markdown',
         title,
         aliases: unique(content.aliases ?? []).filter(
@@ -51,14 +62,16 @@ export function createLibrary(db: Database) {
         tags: unique(content.tags ?? []),
         data: { body: content.body ?? '' },
         schemaVersion: 1,
-        revision: 1,
-        createdAt: now,
+        revision: (current?.revision ?? 0) + 1,
+        createdAt: current?.createdAt ?? now,
         updatedAt: now,
       }
-      await db.items.add(item)
+      await db.items.put(item)
       return item
     })
   }
+
+  const add = (content: Partial<ItemContent>) => put(content)
 
   function save(
     id: string,
@@ -102,7 +115,14 @@ export function createLibrary(db: Database) {
     save,
     get: (id: string) => db.items.get(id),
     list: () => db.items.toArray(),
+    put,
     remove: (id: string) => db.items.delete(id),
+    removeUnchanged: ({ id, revision }: Item) =>
+      db.transaction('rw', db.items, async () => {
+        if ((await db.items.get(id))?.revision === revision) {
+          await db.items.delete(id)
+        }
+      }),
     addAll: (contents: Partial<ItemContent>[]) =>
       db.transaction('rw', db.items, async () => {
         const items: Item[] = []

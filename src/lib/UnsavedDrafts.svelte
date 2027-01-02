@@ -20,7 +20,7 @@
 
 {#each $retained.filter((entry) => entry.failed) as { session } (session.id)}
   <div class="banner" role="alert">
-    Unsaved changes in <a href="#/library/{session.id}">{session.title}</a>.
+    Unsaved changes in <a href="#/library/{session.id}">{session.item.title}</a>.
     Keep this page open.
     <button onclick={() => retry(session)}>Retry</button>
   </div>

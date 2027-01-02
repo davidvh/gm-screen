@@ -92,6 +92,34 @@ test('keeps a draft that failed to save across navigation', async ({
   await expect(page.getByLabel('Document text')).toContainText('precious!')
 })
 
+test('recovers an unsaved draft of a document deleted elsewhere', async ({
+  page,
+  context,
+}) => {
+  await page.goto('./')
+  await page.getByRole('button', { name: 'New document' }).click()
+  await saved(page)
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await page.evaluate(() => {
+    for (const method of ['put', 'add'] as const) {
+      IDBObjectStore.prototype[method] = () => {
+        throw new DOMException('full', 'QuotaExceededError')
+      }
+    }
+  })
+  await page.getByLabel('Document text').fill('precious')
+  await expect(page.getByRole('status').getByText('Not saved')).toBeVisible()
+  other.on('dialog', (dialog) => dialog.accept())
+  await other.getByRole('button', { name: 'Delete' }).click()
+
+  await page.getByRole('link', { name: 'Campaigns' }).click()
+  await page.getByRole('alert').getByRole('link').click()
+
+  await expect(page.getByLabel('Document text')).toContainText('precious')
+  await expect(page.getByRole('alert').last()).toContainText('NOT saved')
+})
+
 test('keeps the tag filter when another spelling remains', async ({ page }) => {
   await page.goto('./')
   await page.locator('input[type=file]').setInputFiles(

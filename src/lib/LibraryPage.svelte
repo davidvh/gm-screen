@@ -7,9 +7,12 @@
 
 <script lang="ts">
   import { liveQuery } from 'dexie'
+  import { untrack } from 'svelte'
+  import type { Item } from './db'
   import { parseMarkdownFile } from './importMarkdown'
   import ItemEditor from './ItemEditor.svelte'
   import { nameKey } from './names'
+  import { retained } from './retained'
   import { filterItems, listTags } from './search'
 
   let { itemId }: { itemId: string | undefined } = $props()
@@ -27,7 +30,19 @@
     tags.find((name) => nameKey(name) === nameKey(tag)) ?? '',
   )
   const visible = $derived(filterItems($items ?? [], query, activeTag))
-  const selected = $derived($items?.find((item) => item.id === itemId))
+  const stored = $derived($items?.find((item) => item.id === itemId))
+  // A draft that could not be saved stays reachable if its document is deleted.
+  let recovered = $state.raw<Item>()
+  $effect(() => {
+    const draft = $retained.find(
+      (entry) => entry.failed && entry.session.id === itemId,
+    )
+    if (draft) recovered = draft.session.item
+    else if (untrack(() => recovered?.id) !== itemId) recovered = undefined
+  })
+  const selected = $derived(
+    stored ?? (recovered?.id === itemId ? recovered : undefined),
+  )
 
   // Ask the browser not to evict the library under storage pressure.
   const keepStorage = () => void navigator.storage?.persist?.()
@@ -110,7 +125,7 @@
 
   {#if selected}
     {#key selected.id}
-      <ItemEditor item={selected} {library} />
+      <ItemEditor item={selected} {library} deleted={!stored} />
     {/key}
   {:else}
     <p class="empty">

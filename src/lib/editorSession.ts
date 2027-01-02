@@ -1,6 +1,12 @@
 import type { Item } from './db'
 import { ConflictError, NameError, type Library } from './library'
-import { formatList, splitList } from './names'
+import {
+  cleanName,
+  formatList,
+  nameKey,
+  reservedCharacters,
+  splitList,
+} from './names'
 
 export interface Draft {
   title: string
@@ -12,6 +18,9 @@ export interface Draft {
 export type SaveState =
   | { kind: 'saved' | 'dirty' | 'saving' | 'conflict' }
   | { kind: 'name' | 'error'; message: string }
+
+/** `partial`: the text is copied, but not every title or alias could be. */
+export type Backup = 'pending' | 'saved' | 'partial' | 'failed'
 
 function toDraft(item: Item): Draft {
   return {
@@ -32,8 +41,7 @@ export class EditorSession {
   private discarded = false
   /** Backup of conflicting edits, until the conflict is resolved. */
   private copy: Item | undefined
-  /** The draft that `copy` holds. */
-  private backedUp: Draft | undefined
+  private attempt: { draft: Draft; result: Backup } | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private queue = Promise.resolve()
   onChange: () => void = () => {}
@@ -51,8 +59,13 @@ export class EditorSession {
     return this.stored.id
   }
 
-  get title() {
-    return this.stored.title
+  get item() {
+    return this.stored
+  }
+
+  /** How well the current draft is backed up, while it conflicts. */
+  get backup(): Backup {
+    return this.attempt?.draft === this.draft ? this.attempt.result : 'pending'
   }
 
   get unsaved() {
@@ -64,7 +77,7 @@ export class EditorSession {
   get needsKeeping() {
     if (this.discarded) return false
     if (this.state.kind === 'conflict') {
-      return this.dirty && this.backedUp !== this.draft
+      return this.dirty && this.backup !== 'saved'
     }
     return this.unsaved
   }
@@ -82,6 +95,8 @@ export class EditorSession {
   flush(): Promise<void> {
     clearTimeout(this.timer)
     return this.enqueue(async () => {
+      // A rejected name may have been freed since, so try it again.
+      if (this.state.kind === 'name') this.dirty = true
       await this.save()
       await this.saveCopy()
     })
@@ -140,45 +155,50 @@ export class EditorSession {
   private async saveCopy() {
     const draft = this.draft
     if (this.discarded || this.state.kind !== 'conflict') return
-    if (this.backedUp === draft) return
+    if (this.backup === 'saved') return
+    let result: Backup
     try {
-      await this.writeCopy(draft)
-      this.backedUp = draft
+      result = await this.writeCopy(draft)
     } catch {
-      // `needsKeeping` stays true, so the draft is retained and retried.
+      result = 'failed'
     }
+    this.attempt = { draft, result }
     this.onChange()
   }
 
-  private async writeCopy({ title, aliases, tags, body }: Draft) {
-    const content = { tags: splitList(tags), body }
-    if (this.copy) {
-      try {
-        this.copy = await this.library.save(this.copy.id, this.copy.revision, {
-          ...content,
-          title: this.copy.title,
-          aliases: this.copy.aliases,
-        })
-        return
-      } catch (error) {
-        if (!(error instanceof ConflictError)) throw error
-      }
-    }
-    this.copy = await this.library.add({
-      ...content,
-      title: `${title} (conflicted copy)`,
-      aliases: splitList(aliases),
-    })
+  private async writeCopy(draft: Draft): Promise<Backup> {
+    const title = cleanName(draft.title)
+    const aliases = splitList(draft.aliases)
+    this.copy = await this.library.put(
+      {
+        title: `${title} (conflicted copy)`,
+        aliases,
+        tags: splitList(draft.tags),
+        body: draft.body,
+      },
+      this.copy,
+    )
+    // Names the original document already holds are not lost.
+    const held = new Set(
+      [
+        ...this.copy.aliases,
+        this.stored.title,
+        ...this.stored.aliases,
+      ].map(nameKey),
+    )
+    return title.match(reservedCharacters) ||
+      aliases.some((alias) => !held.has(nameKey(alias)))
+      ? 'partial'
+      : 'saved'
   }
 
   private async removeCopy() {
     if (!this.copy) return
-    const { id, revision } = this.copy
+    const copy = this.copy
     this.copy = undefined
-    this.backedUp = undefined
-    // Leave it alone if someone has edited it since.
-    const latest = await this.library.get(id)
-    if (latest?.revision === revision) await this.library.remove(id)
+    this.attempt = undefined
+    // A copy that cannot be removed is only a harmless duplicate.
+    await this.library.removeUnchanged(copy).catch(() => {})
   }
 
   private async save() {

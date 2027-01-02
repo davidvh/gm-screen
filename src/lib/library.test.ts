@@ -161,6 +161,57 @@ describe('EditorSession', () => {
     expect((await library.get(item.id))?.data.body).toBe('precious')
   })
 
+  it('does not delete a conflicted copy that was edited since', async () => {
+    const item = await library.add(content)
+    const copy = await library.add({ title: 'Copy' })
+    await library.save(copy.id, 1, { ...content, title: 'Copy', body: 'newer' })
+
+    await library.removeUnchanged(copy)
+    expect(await library.get(copy.id)).toBeDefined()
+    await library.removeUnchanged(item)
+    expect(await library.get(item.id)).toBeUndefined()
+  })
+
+  it('updates the backup names and flags any it cannot keep', async () => {
+    await library.add({ title: 'Orc' })
+    const item = await library.add({ ...content, aliases: ['Gob'] })
+    const session = new EditorSession(library, item)
+    await library.save(item.id, 1, { ...content, body: 'theirs' })
+
+    session.update({ body: 'mine' })
+    await session.flush()
+    expect(session.backup).toBe('saved')
+
+    session.update({ title: 'Boss', aliases: 'Chief' })
+    await session.flush()
+    expect(session.needsKeeping).toBe(false)
+    expect(
+      (await library.list()).find((i) => i.data.body === 'mine'),
+    ).toMatchObject({
+      title: 'Boss (conflicted copy)',
+      aliases: ['Chief'],
+    })
+
+    session.update({ aliases: 'Orc' })
+    await session.flush()
+    expect(session.backup).toBe('partial')
+    expect(session.needsKeeping).toBe(true)
+  })
+
+  it('saves a rejected title once it is freed', async () => {
+    const orc = await library.add({ title: 'Orc' })
+    const item = await library.add(content)
+    const session = new EditorSession(library, item)
+    session.update({ title: 'Orc' })
+    await session.flush()
+
+    await library.remove(orc.id)
+    await session.flush()
+
+    expect(session.state.kind).toBe('saved')
+    expect((await library.get(item.id))?.title).toBe('Orc')
+  })
+
   it('does not bring back a deleted document', async () => {
     const item = await library.add(content)
     const session = new EditorSession(library, item)

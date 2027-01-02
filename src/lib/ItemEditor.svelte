@@ -8,7 +8,11 @@
   import { reclaim, retire } from './retained'
 
   // The parent keys this component by item id.
-  let { item, library }: { item: Item; library: Library } = $props()
+  let {
+    item,
+    library,
+    deleted = false,
+  }: { item: Item; library: Library; deleted?: boolean } = $props()
 
   const session = untrack(
     () => reclaim(item.id) ?? new EditorSession(library, item),
@@ -16,9 +20,18 @@
   session.onChange = () => {
     draft = session.draft
     status = session.state
+    backup = session.backup
   }
   let draft = $state.raw(session.draft)
   let status = $state.raw(session.state)
+  let backup = $state.raw(session.backup)
+  const backupText = {
+    pending: 'Backing up your edits…',
+    saved: 'Your edits are kept as a conflicted copy.',
+    partial:
+      'Text is copied, but some titles or aliases are not. Change them to keep them.',
+    failed: 'Your edits are NOT saved. Keep this page open.',
+  }
   let mode: 'edit' | 'split' | 'preview' = $state('split')
 
   $effect(() => {
@@ -130,9 +143,17 @@
 
   {#if status.kind === 'conflict'}
     <div class="banner" role="alert">
-      This document changed elsewhere. Your edits are kept as a conflicted copy.
-      <button onclick={() => session.reload(item)}>Discard my edits</button>
-      <button onclick={() => session.overwrite()}>Keep mine</button>
+      {deleted
+        ? 'This document was deleted.'
+        : 'This document changed elsewhere.'}
+      {backupText[backup]}
+      {#if backup === 'failed' || backup === 'partial'}
+        <button onclick={() => session.flush()}>Retry backup</button>
+      {/if}
+      {#if !deleted}
+        <button onclick={() => session.reload(item)}>Discard my edits</button>
+        <button onclick={() => session.overwrite()}>Keep mine</button>
+      {/if}
     </div>
   {/if}
 
